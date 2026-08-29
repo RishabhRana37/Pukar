@@ -19,8 +19,8 @@ setup:
 	@echo "==> Setup complete. Virtual environment ready at $(VENV)."
 
 gen-data:
-	@echo "==> Generating multilingual crisis training dataset via Groq..."
-	@PYTHONPATH=. $(VENV_PYTHON) ml/data_gen/generate_data.py
+	@echo "==> Generating multilingual crisis synthetic dataset via Groq (45-cell grid)..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/data_gen/generate.py
 
 normalize-data:
 	@echo "==> Normalizing public crisis corpora (HumAID, CrisisNLP, Kaggle)..."
