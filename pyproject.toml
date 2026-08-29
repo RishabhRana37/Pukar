@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pukar-ml"
+version = "0.1.0"
+description = "Project Pukar ML and Intelligence Slice — Offline On-Device Severity & Backend Priority Engine"
+readme = "ml/README.md"
+requires-python = ">=3.11,<3.12"
+authors = [
+    { name = "Rishabh Rana", email = "rishabh@pukar.emergency" }
+]
+dependencies = [
+    "tensorflow>=2.15.0",
+    "tf-keras>=2.15.0",
+    "numpy>=1.24.0",
+    "pandas>=2.0.0",
+    "scikit-learn>=1.3.0",
+    "pyyaml>=6.0.1",
+    "pydantic>=2.5.0",
+    "python-dotenv>=1.0.0",
+    "groq>=0.9.0",
+    "datasets>=2.16.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-mock>=3.12.0",
+    "ruff>=0.3.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "ml", "services/backend/src/ml"]
+pythonpath = [".", "services/backend/src"]

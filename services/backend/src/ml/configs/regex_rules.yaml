@@ -1,0 +1,90 @@
+# Project Pukar - Crisis Keyword & Regex Pattern Scoring Rules
+# Identical copy for Backend service runtime
+
+version: "1.0.0"
+
+# Scoring thresholds:
+# 0-30: INFO, 31-70: WARN, 71-100: CRITICAL
+
+categories:
+  - rescue
+  - medical
+  - fire
+  - shelter
+  - hazard
+  - animal
+  - other
+
+rules:
+  # CRITICAL SEVERITY (Score 75-100)
+  - id: "crit_trapped_immediate"
+    pattern: "(?i)\\b(trapped|buried|under\\s+rubble|drowning|choking|unconscious|fase\\s*(?:hue|hain|h)?|fasa\\s*(?:hua|hai)?|fasi\\s*(?:hui|hai)?|dab\\s+gaye|doob\\s+rahe|फंसे|मलबे\\s*में\\s*दबे|सांस\\s*नहीं|बेहोश)\\b"
+    score: 95
+    severity: "critical"
+    category: "rescue"
+    description: "Immediate life threat: trapped victim, buried in debris, or drowning"
+
+  - id: "crit_fire_explosion"
+    pattern: "(?i)\\b(building\\s+fire|gas\\s+leak|blast|explosion|cylinder\\s+blast|aag\\s+lagi|aag\\s+fail\\s+rahi|dhamaka|आग\\s*लगी|सिलेंडर\\s*ब्लास्ट|धमाका)\\b"
+    score: 90
+    severity: "critical"
+    category: "fire"
+    description: "Active structural fire, explosion, or chemical/gas danger"
+
+  - id: "crit_medical_severe"
+    pattern: "(?i)\\b(severe\\s+bleeding|heart\\s+attack|head\\s+injury|fracture|oxygen\\s+needed|bleeding\\s+profusely|khoon\\s+beh\\s+raha|saans\\s+nahi\\s+aaraha|khun\\s+nikal\\s+raha|गंभीर\\s*चोट|खून\\s*बह\\s*रहा|ऑक्सीजन\\s*की\\s*कमी)\\b"
+    score: 88
+    severity: "critical"
+    category: "medical"
+    description: "Life-threatening medical emergency"
+
+  - id: "crit_children_elderly"
+    pattern: "(?i)\\b(infant|pregnant|elderly\\s+alone|dialysis|bachha\\s+fasa|buzurg\\s+hain|pregnant\\s+woman|गर्भवती|बच्चा\\s*फंसा|बुजुर्ग)\\b"
+    score: 85
+    severity: "critical"
+    category: "rescue"
+    description: "Vulnerable populations in distress"
+
+  # WARN SEVERITY (Score 35-74)
+  - id: "warn_rising_water"
+    pattern: "(?i)\\b(rising\\s+water|water\\s+entering|roof\\s+leak|ground\\s+floor\\s+flooded|flood\\s+badh\\s+raha|pani\\s+ghar\\s+me\\s+aaraha|pani\\s+chad\\s+raha|pani\\s+ghus\\s+gaya|पानी\\s*भर\\s*रहा|जलभराव)\\b"
+    score: 65
+    severity: "warn"
+    category: "rescue"
+    description: "Rising floodwaters or water ingress threatening safety"
+
+  - id: "warn_food_water_depletion"
+    pattern: "(?i)\\b(no\\s+drinking\\s+water|out\\s+of\\s+food|no\\s+ration|no\\s+power\\s+24h|khana\\s+nahi\\s+hai|pani\\s+khatam|ration\\s+chahiye|खाना\\s*नहीं|पीने\\s*का\\s*पानी\\s*नहीं)\\b"
+    score: 55
+    severity: "warn"
+    category: "shelter"
+    description: "Critical resource shortage without immediate physical collapse"
+
+  - id: "warn_medical_minor"
+    pattern: "(?i)\\b(fever|first\\s+aid|minor\\s+cut|insulin\\s+needed|bandage|bukhar|dawa\\s+chahiye|पट्टी|दवाई\\s*चाहिए|बुखार)\\b"
+    score: 45
+    severity: "warn"
+    category: "medical"
+    description: "Non-critical medical requirements"
+
+  - id: "warn_shelter_hazard"
+    pattern: "(?i)\\b(wall\\s+crack|partial\\s+collapse|tree\\s+fallen|blocked\\s+road|deewar\\s+tut\\s+gayi|rasta\\s+band|पेड़\\s*गिर\\s*गया|रास्ता\\s*बंद|दीवार\\s*में\\s*दरार)\\b"
+    score: 40
+    severity: "warn"
+    category: "hazard"
+    description: "Infrastructure hazard or blockage"
+
+  # INFO SEVERITY (Score 0-34)
+  - id: "info_status_safe"
+    pattern: "(?i)\\b(we\\s+are\\s+safe|reached\\s+shelter|safe\\s+for\\s+now|all\\s+okay|hum\\s+safe\\s+hain|surakshit\\s+hain|sab\\s+theek|सुरक्षित\\s*हैं|सब\\s*ठीक\\s*है)\\b"
+    score: 10
+    severity: "info"
+    category: "other"
+    description: "Safe status check-in or reassurance"
+
+  - id: "info_general_inquiry"
+    pattern: "(?i)\\b(is\\s+relief\\s+coming|weather\\s+update|where\\s+is\\s+camp|madad\\s+kab\\s+aayegi|camp\\s+kahan\\s+hai|राहत\\s*कहाँ\\s*है)\\b"
+    score: 20
+    severity: "info"
+    category: "other"
+    description: "General query or non-urgent inquiry"

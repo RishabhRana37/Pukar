@@ -1,0 +1,48 @@
+.PHONY: setup gen-data train eval export test clean lint
+
+PYTHON ?= /opt/homebrew/bin/python3.11
+VENV = .venv
+VENV_PYTHON = $(VENV)/bin/python
+VENV_PIP = $(VENV)/bin/pip
+VENV_PYTEST = $(VENV)/bin/pytest
+VENV_RUFF = $(VENV)/bin/ruff
+
+setup:
+	@echo "==> Setting up Python 3.11 virtual environment..."
+	@if [ -x "$(PYTHON)" ]; then \
+		$(PYTHON) -m venv $(VENV); \
+	else \
+		python3 -m venv $(VENV); \
+	fi
+	@$(VENV_PIP) install --upgrade pip setuptools wheel
+	@$(VENV_PIP) install -r requirements.txt
+	@echo "==> Setup complete. Virtual environment ready at $(VENV)."
+
+gen-data:
+	@echo "==> Generating multilingual crisis training dataset..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/data_gen/generate_data.py
+
+train:
+	@echo "==> Training on-device lightweight student classifier..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/model/train.py
+
+eval:
+	@echo "==> Benchmarking latency (<30ms gate) and generating test vectors..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/eval/benchmark.py
+	@PYTHONPATH=. $(VENV_PYTHON) ml/eval/generate_test_vectors.py
+
+export:
+	@echo "==> Converting model to optimized TFLite bundle (<5MB gate)..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/export/convert_tflite.py
+
+test:
+	@echo "==> Running test suite..."
+	@PYTHONPATH=. $(VENV_PYTEST) -v tests/
+
+lint:
+	@echo "==> Running ruff linter..."
+	@$(VENV_RUFF) check .
+
+clean:
+	@rm -rf $(VENV) ml/model/saved_model ml/export/artifacts ml/datasets/crisis_train.jsonl ml/tokenizer/vocab.json .pytest_cache
+	@find . -type d -name "__pycache__" -exec rm -rf {} +
