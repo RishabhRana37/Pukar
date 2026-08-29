@@ -4,6 +4,7 @@ Converts trained Keras models to optimized .tflite format, validates < 5 MB size
 and bundles the model, vocabulary, preprocessing spec, and metadata for Android [Arnav] integration.
 """
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -62,7 +63,7 @@ def export_tflite(
         "input_tensor": "token_ids [1, 64] (int32)",
         "output_tensors": {
             "severity_probabilities": "[1, 3] float32 (0: info, 1: warn, 2: critical)",
-            "category_probabilities": "[1, 6] float32 (0: rescue, 1: med, 2: fire, 3: shelter, 4: hazard, 5: other)",
+            "category_probabilities": "[1, 5] float32 (0: rescue, 1: medical, 2: fire, 3: shelter, 4: other)",
             "severity_score": "[1, 1] float32 (0.0 to 100.0)",
         },
         "size_mb": round(size_mb, 3),
@@ -71,7 +72,6 @@ def export_tflite(
     }
 
     manifest_path = out_dir / "model_manifest.json"
-    import json
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
 

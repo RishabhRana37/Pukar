@@ -15,7 +15,7 @@ from ml.tokenizer.tokenizer import CrisisTokenizer
 SEVERITY_MAP = {"info": 0, "warn": 1, "critical": 2}
 INV_SEVERITY_MAP = {0: "info", 1: "warn", 2: "critical"}
 
-CATEGORY_MAP = {"rescue": 0, "medical": 1, "fire": 2, "shelter": 3, "hazard": 4, "other": 5}
+CATEGORY_MAP = {"rescue": 0, "medical": 1, "fire": 2, "shelter": 3, "other": 4}
 INV_CATEGORY_MAP = {v: k for k, v in CATEGORY_MAP.items()}
 
 
@@ -40,7 +40,10 @@ def train_model(
             item = json.loads(line)
             texts.append(item["text"])
             severities.append(SEVERITY_MAP.get(item.get("severity", "warn"), 1))
-            categories.append(CATEGORY_MAP.get(item.get("category", "other"), 5))
+            cat = item.get("category", "other")
+            if cat not in CATEGORY_MAP:
+                cat = "other"
+            categories.append(CATEGORY_MAP[cat])
             scores.append(float(item.get("local_score", 50.0)))
 
     # Fit and save tokenizer
@@ -52,7 +55,7 @@ def train_model(
     # Encode inputs
     X = np.array([tokenizer.encode(t) for t in texts], dtype=np.int32)
     y_sev = tf.keras.utils.to_categorical(severities, num_classes=3)
-    y_cat = tf.keras.utils.to_categorical(categories, num_classes=6)
+    y_cat = tf.keras.utils.to_categorical(categories, num_classes=5)
     y_score = np.array(scores, dtype=np.float32)
 
     # Build model
@@ -60,6 +63,8 @@ def train_model(
         vocab_size=len(tokenizer.vocab),
         embedding_dim=48,
         max_seq_len=64,
+        num_severity_classes=3,
+        num_category_classes=5,
     )
 
     model.compile(

@@ -5,9 +5,13 @@ Provides unified scoring, regex rule evaluation, Groq LLM extraction, and Priori
 
 from .contracts import (
     AIReasoningBreakdown,
+    Category,
     DecryptedSOSPayload,
     EmergencyCategory,
+    Language,
     ScoringResult,
+    Severity,
+    SeverityAssessment,
     SeverityLevel,
     SignedSOSHeader,
 )
@@ -18,13 +22,17 @@ from .scorer import Scorer, score
 
 __all__ = [
     "AIReasoningBreakdown",
+    "Category",
     "DecryptedSOSPayload",
     "EmergencyCategory",
     "GroqClient",
+    "Language",
     "PriorityEngine",
     "RegexEngine",
     "Scorer",
     "ScoringResult",
+    "Severity",
+    "SeverityAssessment",
     "SeverityLevel",
     "SignedSOSHeader",
     "score",

@@ -3,7 +3,7 @@ Project Pukar - On-Device Lightweight Multi-Task Neural Classifier
 Designed to fit under 5 MB quantized (int8/fp16) and infer in under 30 ms on low-end edge phones.
 Outputs:
 1. Severity Tier: (info, warn, critical) -> Softmax (3 classes)
-2. Category: (rescue, medical, fire, shelter, hazard, other) -> Softmax (6 classes)
+2. Category: (rescue, medical, fire, shelter, other) -> Softmax (5 classes)
 3. Severity Regression Score: (0.0 to 100.0) -> Sigmoid * 100
 """
 
@@ -30,7 +30,7 @@ def build_crisis_classifier(
     embedding_dim: int = 64,
     max_seq_len: int = 64,
     num_severity_classes: int = 3,
-    num_category_classes: int = 6,
+    num_category_classes: int = 5,
 ) -> Model:
     """
     Builds a lightweight 1D-CNN + Global Pooling architecture for crisis message scoring.
@@ -65,7 +65,7 @@ def build_crisis_classifier(
         name="severity"
     )(dense)
 
-    # Task 2: Category classification head (rescue, medical, fire, shelter, hazard, other)
+    # Task 2: Category classification head (rescue, medical, fire, shelter, other)
     category_out = layers.Dense(
         num_category_classes,
         activation="softmax",

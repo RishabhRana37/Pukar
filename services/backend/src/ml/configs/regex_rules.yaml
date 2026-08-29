@@ -1,18 +1,17 @@
 # Project Pukar - Crisis Keyword & Regex Pattern Scoring Rules
-# Identical copy for Backend service runtime
+# Configurable weights across English, Hindi (Devanagari), and Hinglish
+# Categories frozen to: rescue | medical | fire | shelter | other
 
 version: "1.0.0"
 
 # Scoring thresholds:
-# 0-30: INFO, 31-70: WARN, 71-100: CRITICAL
+# 0-34: INFO, 35-74: WARN, 75-100: CRITICAL
 
 categories:
   - rescue
   - medical
   - fire
   - shelter
-  - hazard
-  - animal
   - other
 
 rules:
@@ -71,7 +70,7 @@ rules:
     pattern: "(?i)\\b(wall\\s+crack|partial\\s+collapse|tree\\s+fallen|blocked\\s+road|deewar\\s+tut\\s+gayi|rasta\\s+band|पेड़\\s*गिर\\s*गया|रास्ता\\s*बंद|दीवार\\s*में\\s*दरार)\\b"
     score: 40
     severity: "warn"
-    category: "hazard"
+    category: "other"
     description: "Infrastructure hazard or blockage"
 
   # INFO SEVERITY (Score 0-34)
