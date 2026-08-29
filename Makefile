@@ -1,4 +1,4 @@
-.PHONY: setup gen-data normalize-data train eval export test clean lint
+.PHONY: setup gen-data normalize-data autolabel train eval export test clean lint
 
 PYTHON ?= /opt/homebrew/bin/python3.11
 VENV = .venv
@@ -25,6 +25,10 @@ gen-data:
 normalize-data:
 	@echo "==> Normalizing public crisis corpora (HumAID, CrisisNLP, Kaggle)..."
 	@PYTHONPATH=. $(VENV_PYTHON) ml/datasets/normalize.py
+
+autolabel:
+	@echo "==> Autolabeling unannotated corpora with Groq teacher oracle & weak-supervision review queue..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/data_gen/autolabel.py
 
 train:
 	@echo "==> Training on-device lightweight student classifier..."
