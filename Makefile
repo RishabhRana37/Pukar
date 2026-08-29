@@ -1,4 +1,4 @@
-.PHONY: setup gen-data train eval export test clean lint
+.PHONY: setup gen-data normalize-data train eval export test clean lint
 
 PYTHON ?= /opt/homebrew/bin/python3.11
 VENV = .venv
@@ -19,8 +19,12 @@ setup:
 	@echo "==> Setup complete. Virtual environment ready at $(VENV)."
 
 gen-data:
-	@echo "==> Generating multilingual crisis training dataset..."
+	@echo "==> Generating multilingual crisis training dataset via Groq..."
 	@PYTHONPATH=. $(VENV_PYTHON) ml/data_gen/generate_data.py
+
+normalize-data:
+	@echo "==> Normalizing public crisis corpora (HumAID, CrisisNLP, Kaggle)..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/datasets/normalize.py
 
 train:
 	@echo "==> Training on-device lightweight student classifier..."
@@ -44,5 +48,5 @@ lint:
 	@$(VENV_RUFF) check .
 
 clean:
-	@rm -rf $(VENV) ml/model/saved_model ml/export/artifacts ml/datasets/crisis_train.jsonl ml/tokenizer/vocab.json .pytest_cache
+	@rm -rf $(VENV) ml/model/saved_model ml/export/artifacts ml/datasets/crisis_train.jsonl ml/datasets/processed ml/tokenizer/vocab.json .pytest_cache
 	@find . -type d -name "__pycache__" -exec rm -rf {} +

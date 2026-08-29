@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Seed samples for deterministic bootstrapping without API key
+# Categories frozen to: rescue | medical | fire | shelter | other
 SEED_DATASET = [
     # Critical - English
     {"text": "Building roof collapsed in floods, 4 family members trapped under debris!", "severity": "critical", "category": "rescue", "local_score": 95, "lang": "en"},
@@ -33,7 +34,7 @@ SEED_DATASET = [
     {"text": "Flood water entering the ground floor, power cut since 12 hours", "severity": "warn", "category": "rescue", "local_score": 60, "lang": "en"},
     {"text": "Drinking water exhausted, only dry snacks left for 6 people", "severity": "warn", "category": "shelter", "local_score": 52, "lang": "en"},
     {"text": "Elderly father running out of blood pressure and diabetes medicine", "severity": "warn", "category": "medical", "local_score": 58, "lang": "en"},
-    {"text": "Large tree fell across main road, vehicles completely blocked", "severity": "warn", "category": "hazard", "local_score": 45, "lang": "en"},
+    {"text": "Large tree fell across main road, vehicles completely blocked", "severity": "warn", "category": "other", "local_score": 45, "lang": "en"},
     
     # Warn - Hindi
     {"text": "पानी घर के अंदर भर रहा है, कल सुबह तक बोट की जरूरत होगी", "severity": "warn", "category": "rescue", "local_score": 58, "lang": "hi"},
@@ -76,7 +77,7 @@ def generate_dataset(output_path: str = "ml/datasets/crisis_train.jsonl") -> Non
             prompt = (
                 "Generate 20 diverse disaster SOS messages for India disaster relief in JSON format. "
                 "Languages: Hindi (Devanagari), Hinglish (Romanized Hindi), English. "
-                "Include severities ('critical', 'warn', 'info') and categories ('rescue', 'medical', 'fire', 'shelter', 'hazard', 'other'). "
+                "Include severities ('critical', 'warn', 'info') and categories ('rescue', 'medical', 'fire', 'shelter', 'other'). "
                 "Return JSON with key 'samples': list of objects with fields {text, severity, category, local_score, lang}"
             )
             response = client.chat.completions.create(
@@ -93,7 +94,8 @@ def generate_dataset(output_path: str = "ml/datasets/crisis_train.jsonl") -> Non
 
     # Write JSONL
     with open(path, "w", encoding="utf-8") as f:
-        f.writelines(json.dumps(item, ensure_ascii=False) + "\n" for item in records)
+        for item in records:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
 
     print(f"[DataGen] Dataset saved to {path} ({len(records)} total records).")
 
