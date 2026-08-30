@@ -10,6 +10,12 @@ from ml.model.architecture import (
     load_model_config,
     print_model_budget_summary,
 )
+from ml.model.calibrate import (
+    compute_ece,
+    compute_nll,
+    fit_temperature_calibration,
+    load_calibration_temperature,
+)
 from ml.model.embeddings import (
     build_and_save_embeddings,
     build_embedding_matrix,
@@ -40,4 +46,8 @@ __all__ = [
     "GroqTeacher",
     "TransformerTeacher",
     "generate_soft_labels",
+    "fit_temperature_calibration",
+    "compute_ece",
+    "compute_nll",
+    "load_calibration_temperature",
 ]
