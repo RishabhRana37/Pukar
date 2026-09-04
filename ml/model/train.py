@@ -29,12 +29,11 @@ Features & Callbacks:
 5. Early Stopping & ReduceLROnPlateau: Saves best checkpoint to ml/model/artifacts/student_fp32.keras.
 """
 
-from __future__ import annotations
-
 import argparse
 import logging
 import os
 import random
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +48,11 @@ from ml.model.architecture import build_model
 from ml.tokenizer.tokenizer import CrisisTokenizer
 from services.backend.src.ml.contracts import Category, Language, Severity
 from services.backend.src.ml.regex_engine import RegexEngine
+
+# Ensure repo root is on sys.path for direct CLI invocations
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 load_dotenv()
 
@@ -331,6 +335,7 @@ def train_student_model(
     num_train_samples = len(df_train)
     steps_per_epoch = int(np.ceil(num_train_samples / batch_size))
 
+    best_sev_f1 = -1.0
     best_combined_f1 = -1.0
     best_epoch = 0
     patience_counter = 0
@@ -401,8 +406,10 @@ def train_student_model(
         )
         print(f"   └─ Per-Language -> {lang_str}")
 
-        # Checkpointing on best combined validation F1
-        if combined_f1 > best_combined_f1:
+        # Checkpointing on best validation severity macro-F1
+        is_best = (sev_f1 > best_sev_f1) or (np.isclose(sev_f1, best_sev_f1) and combined_f1 > best_combined_f1)
+        if is_best:
+            best_sev_f1 = sev_f1
             best_combined_f1 = combined_f1
             best_epoch = epoch
             patience_counter = 0
@@ -411,7 +418,7 @@ def train_student_model(
             # Save best model checkpoints
             student_model.save(str(save_model_path))
             student_model.save(str(legacy_model_path))
-            logger.info("★ New best model checkpoint saved to %s (Epoch %d, Comb-F1: %.4f)", save_model_path, epoch, combined_f1)
+            logger.info("★ New best model checkpoint saved to %s (Epoch %d, Sev-F1: %.4f, Cat-F1: %.4f)", save_model_path, epoch, sev_f1, cat_f1)
         else:
             patience_counter += 1
             lr_patience_counter += 1

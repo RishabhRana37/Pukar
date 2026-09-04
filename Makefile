@@ -1,4 +1,4 @@
-.PHONY: setup gen-data normalize-data autolabel build-data train eval export test clean lint
+.PHONY: setup gen-data normalize-data autolabel build-data teacher train eval export test clean lint
 
 PYTHON ?= /opt/homebrew/bin/python3.11
 VENV = .venv
@@ -33,6 +33,10 @@ autolabel:
 build-data:
 	@echo "==> Building consolidated training dataset (train/val/test splits + DATASET_CARD.md)..."
 	@PYTHONPATH=. $(VENV_PYTHON) ml/datasets/build_dataset.py
+
+teacher:
+	@echo "==> Generating teacher soft probability labels for knowledge distillation..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/model/teacher.py --mode groq
 
 train:
 	@echo "==> Training on-device lightweight student classifier..."
