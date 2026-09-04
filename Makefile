@@ -43,13 +43,17 @@ train:
 	@PYTHONPATH=. $(VENV_PYTHON) ml/model/train.py
 
 eval:
+	@echo "==> Running comprehensive test split evaluation, robustness probes & error dumps..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/eval/evaluate.py
 	@echo "==> Benchmarking latency (<30ms gate) and generating test vectors..."
 	@PYTHONPATH=. $(VENV_PYTHON) ml/eval/benchmark.py
 	@PYTHONPATH=. $(VENV_PYTHON) ml/eval/generate_test_vectors.py
 
 export:
-	@echo "==> Converting model to optimized TFLite bundle (<5MB gate)..."
-	@PYTHONPATH=. $(VENV_PYTHON) ml/export/convert_tflite.py
+	@echo "==> Converting calibrated model to optimized INT8 TFLite bundle (<5MB gate)..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/export/to_tflite.py
+	@echo "==> Assembling complete Android handoff package in ml/export/handoff/..."
+	@PYTHONPATH=. $(VENV_PYTHON) ml/export/bundle.py
 
 test:
 	@echo "==> Running test suite..."

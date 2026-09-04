@@ -155,13 +155,81 @@ class AIReasoningBreakdown(BaseModel):
     groq_rationale: str | None = Field(None, description="Human-readable explanation from Groq Llama-3")
     matched_rules: list[str] = Field(default_factory=list, description="List of matched regex rule IDs")
 
+    # Ingested origin features (re-verified server-side)
+    origin_severity: str | None = Field(None, description="Origin packet reported severity")
+    origin_regex_score: int | None = Field(None, description="Origin packet reported regex score")
+    origin_local_model_score: int | None = Field(None, description="Origin packet reported local model score")
+    origin_confidence: float | None = Field(None, description="Origin packet reported confidence")
+    origin_category: str | None = Field(None, description="Origin packet reported category")
+    server_regex_score: int | None = Field(None, description="Server recomputed regex score from decrypted text")
 
-class ScoringResult(BaseModel):
+    # Disagreement detection between origin local model and backend regex
+    disagreement_detected: bool = Field(False, description="Flag indicating significant score disparity between origin local model and backend regex")
+    disagreement_reason: str | None = Field(None, description="Diagnostic explanation if disagreement is detected (possible degraded on-device run)")
+
+    # Groq status & resilience fallback indicator
+    groq: str | None = Field(None, description="Groq execution status (e.g. 'unavailable — rules-only' or 'active')")
+
+    # Spatial & Temporal incident layer factor breakdown (Harshit's correlation layer)
+    location_modifier: float = Field(0.0, description="Spatial hazard / floodplain risk bonus or penalty")
+    trend_modifier: float = Field(0.0, description="Temporal surge / cluster acceleration bonus")
+    per_report_severity: str | None = Field(None, description="Per-report standalone assessed severity (distinct from cluster incident priority)")
+    incident_priority: int | None = Field(None, description="Fused cluster incident operational dispatch priority (0-100)")
+
+    # Human-readable incident screen explanation bullets for Arnav's UI
+    explanation_bullets: list[str] = Field(default_factory=list, description="Human-readable 'Why is this critical?' bullet points for Arnav's incident screen")
+    factors: dict[str, Any] = Field(default_factory=dict, description="Consolidated per-factor numerical contribution summary")
+
+
+
+class ScoreResult(BaseModel):
     """
-    Unified scoring response returned by scorer.score() to Harshit's backend pipeline.
+    Unified public scoring contract returned to Harshit's ingestion pipeline.
     """
     severity: Severity = Field(..., description="Final resolved severity tier (info | warn | critical)")
-    priority_score: float = Field(ge=0.0, le=100.0, description="Final normalized priority score (0.0 - 100.0)")
-    category: Category = Field(..., description="Resolved emergency category")
-    confidence: float = Field(ge=0.0, le=1.0, description="Aggregated confidence")
-    reasoning: AIReasoningBreakdown = Field(..., description="Auditable reasoning breakdown")
+    priority: int = Field(..., ge=0, le=100, description="Calibrated integer priority score (0 to 100)")
+    category: Category = Field(..., description="Resolved emergency category (rescue | medical | fire | shelter | other)")
+    confidence: float = Field(..., ge=0.0, le=1.0, description="Aggregated confidence score (0.0 to 1.0)")
+    reasoning: dict[str, Any] = Field(default_factory=dict, description="Auditable multi-factor reasoning breakdown")
+
+    @property
+    def priority_score(self) -> float:
+        """Alias for backward compatibility."""
+        return float(self.priority)
+
+
+class GroqTriageResult(BaseModel):
+    """
+    Structured semantic triage response from the Groq online teacher.
+    """
+    severity: Severity = Field(..., description="Resolved severity tier (info | warn | critical)")
+    category: Category = Field(..., description="Resolved emergency domain (rescue | medical | fire | shelter | other)")
+    urgency: int = Field(..., ge=1, le=5, description="Calibrated urgency tier (1 to 5)")
+    entities: list[str] = Field(default_factory=list, description="Extracted disaster entities")
+    rationale: str = Field(..., description="Actionable operational dispatcher rationale")
+    confidence: float = Field(..., ge=0.0, le=1.0, description="Model prediction confidence score (0.0 to 1.0)")
+
+    @field_validator("urgency")
+    @classmethod
+    def validate_urgency(cls, v: int) -> int:
+        if not (1 <= v <= 5):
+            raise ValueError(f"Urgency must be between 1 and 5, got {v}")
+        return int(v)
+
+    @field_validator("confidence")
+    @classmethod
+    def validate_confidence(cls, v: float) -> float:
+        if not (0.0 <= v <= 1.0):
+            raise ValueError(f"Confidence must be between 0.0 and 1.0, got {v}")
+        return round(float(v), 4)
+
+    @property
+    def urgency_score(self) -> int:
+        """Translates 1-5 integer urgency into 0-100 scale for priority engine fusion."""
+        mapping = {1: 20, 2: 40, 3: 60, 4: 80, 5: 100}
+        return mapping.get(self.urgency, min(100, max(0, self.urgency * 20)))
+
+
+# Alias for backward compatibility
+ScoringResult = ScoreResult
+
