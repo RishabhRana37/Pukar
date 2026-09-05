@@ -1,14 +1,23 @@
 # Project Pukar - Priority Score Fusion Weights & Decision Thresholds
-# Editable configuration defining how multi-modal triage signals are combined into a final 0-100 priority score.
+# =====================================================================
+# Configuration defining confidence-aware multi-modal fusion, disagreement resolution,
+# and human review abstention thresholds.
 
-version: "1.0.0"
+version: "2.0.0"
 
-# Multi-Modal Component Weights (must sum to 1.0)
+# Multi-Modal Base Component Weights (dynamically modulated by per-source confidence)
 weights:
-  w_severity: 0.25      # Trusted on-device packet header severity assessment
-  w_regex: 0.20         # Deterministic regex / critical keyword matching score
-  w_local_model: 0.20   # On-device TFLite neural classifier score
-  w_groq: 0.35          # Cloud LLM semantic triage urgency score
+  w_severity: 0.20      # Origin packet header severity assessment
+  w_regex: 0.30         # Server deterministic regex rule evaluation
+  w_local_model: 0.25   # On-device TFLite neural classifier score
+  w_groq: 0.45          # Cloud LLM semantic triage urgency score
+
+# Confidence-Aware Fusion Settings
+confidence_fusion:
+  enabled: true
+  default_regex_confidence_match: 0.95    # Confidence when regex rules match distress patterns
+  default_regex_confidence_nomatch: 0.70  # Baseline confidence for benign/safe patterns
+  min_source_confidence: 0.10             # Floor preventing zero-division
 
 # Priority Score to Severity Tier Thresholds
 thresholds:
@@ -22,11 +31,19 @@ severity_numeric_anchors:
   warn: 55.0
   critical: 90.0
 
+# Disagreement Detection & Life-Safety Policy
+disagreement:
+  score_delta_threshold: 30.0             # Score spread across sources triggering disagreement flag
+  safe_side_bias_enabled: true            # Bias toward SAFER (higher) severity on signal conflict
+  critical_elevation_anchor: 78.0         # Minimum priority floor when any trusted source detects critical emergency
+  flag_degraded_local: true
+
+# Human Review & Abstention Policy (Command Center Queue)
+abstention:
+  human_review_confidence_threshold: 0.65 # Aggregate confidence below this sets needs_human_review=True
+  flag_on_severe_disagreement: true       # Also flag for human review if disagreement delta > threshold and conf < 0.75
+
 # Dynamic Environmental Modifiers & Bonusing (Harshit's Incident Layer)
-# NOTE ON INCIDENT TRIAGE ARCHITECTURE:
-# Standalone per-report severity is kept strictly separate from cluster incident priority.
-# Multiple duplicate reports in a geographic cluster do NOT linearly inflate priority score.
-# Harshit's correlation engine clusters packets; corroboration bonus uses bounded sub-linear saturation.
 modifiers:
   corroboration:
     bonus_per_report: 4.0          # Sub-linear bonus added per corroborating report in cluster
@@ -52,17 +69,17 @@ modifiers:
     weight: 1.0                    # Multiplier for incoming report acceleration rate (-10 to +10)
     max_trend_bonus: 10.0          # Clamp bound for temporal escalation trend
 
-
-# Disagreement Detection & Quality Assurance
-disagreement:
-  score_delta_threshold: 30.0      # Score delta between local model and server regex triggering disagreement flag
-  flag_degraded_local: true        # Record possible degraded on-device run diagnostics
-
 # Groq Cloud Triage Resilience & Latency Bounds
-groq_enabled: true                 # Master flag: when false or on error, falls back to regex + local_model
-groq_timeout_ms: 2000              # Maximum latency budget (ms) before degrading to rules-only triage
+groq_enabled: true
+groq_timeout_ms: 2000
 
 groq:
-  groq_enabled: true               # Namespace config mapping
-  groq_timeout_ms: 2000            # Namespace config mapping
+  groq_enabled: true
+  groq_timeout_ms: 2000
+
+# Performance & Load Optimization
+performance:
+  per_report_time_budget_ms: 1500  # Global hard deadline for processing single report
+  cache_ttl_seconds: 300.0         # Response cache TTL for duplicate texts
+  concurrency_enabled: true        # Enable parallel sub-step execution
 

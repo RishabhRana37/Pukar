@@ -1,26 +1,31 @@
 """
-Project Pukar - Master Priority Fusion Engine
-=============================================
+Project Pukar - Master Priority Fusion Engine (Confidence-Aware)
+================================================================
 
 Fuses multi-modal signals into ONE operational dispatch priority score (0-100)
-with complete, auditable per-factor transparency.
+with dynamic confidence weighting, explicit life-safety disagreement resolution,
+and human review abstention.
 
 Architectural Contract & Separation of Concerns:
 ------------------------------------------------
-1. Per-Report Severity vs. Incident Priority:
-   - Per-report severity (INFO / WARN / CRITICAL) is the standalone classification of an individual
-     distress signal at the edge and server regex.
-   - Incident priority (0 to 100) is the fused operational urgency that drives search-and-rescue
-     tactical queues.
-2. Anti-Inflation Corroboration Guard:
-   - Multiple duplicate SOS reports from the same location do NOT linearly inflate priority.
-   - Harshit's correlation engine clusters packets by spatio-temporal density.
-   - The corroboration bonus applies sub-linear saturation with a strict mathematical ceiling
-     (configured via `max_corroboration_bonus` in `priority.yaml`), preventing denial-of-service
-     or sybil packet attacks from hijacking dispatcher attention.
-3. Strict Configuration-Driven Logic:
-   - All weights, anchors, thresholds, and modifier gains are dynamically loaded from `priority.yaml`.
-   - Zero hardcoded magic numbers in code.
+1. Confidence-Aware Dynamic Modulation:
+   - Multi-modal input signals: on-device neural model (with origin confidence),
+     backend deterministic regex rules (with match pattern confidence), and cloud Groq LLM
+     (with semantic calibration confidence).
+   - Each source is weighted dynamically by its real-time confidence rather than a static constant.
+2. Life-Safety Disagreement Resolution Policy:
+   - In search-and-rescue life-safety operations, conflicting signals across edge neural,
+     server regex, and cloud LLM are resolved by biasing toward the SAFER (higher) severity tier.
+   - Explicitly logged in reasoning to ensure full algorithmic transparency and accountability.
+3. Quality Assurance & Abstention (Human Review Trigger):
+   - If aggregate confidence falls below `human_review_confidence_threshold` (or unresolved
+     low-confidence conflicts occur), `needs_human_review` is set to `True`.
+   - Rendered as a prominent triage badge on Arnav's incident command screen.
+4. Sub-Linear Corroboration Guard:
+   - Duplicate nearby SOS packets apply sub-linear saturation capped at `max_corroboration_bonus`.
+5. Configuration-Driven:
+   - All weights, confidence anchors, thresholds, and modifier gains are dynamically loaded
+     from `priority.yaml` so changing the configuration visibly changes runtime behavior.
 """
 
 from __future__ import annotations
@@ -42,8 +47,8 @@ from .contracts import (
 
 class PriorityEngine:
     """
-    Multi-signal priority fusion engine combining edge telemetry, deterministic regex,
-    cloud LLM triage, and incident layer spatial/temporal modifiers.
+    Multi-signal confidence-aware priority fusion engine combining edge telemetry,
+    deterministic regex, cloud LLM triage, and incident layer spatial/temporal modifiers.
     """
 
     def __init__(self, config_path: str | Path | None = None):
@@ -72,21 +77,36 @@ class PriorityEngine:
         """
         if not self.config_path.exists():
             self.weights = {
-                "w_severity": 0.25,
-                "w_regex": 0.20,
-                "w_local_model": 0.20,
-                "w_groq": 0.35,
+                "w_severity": 0.20,
+                "w_regex": 0.30,
+                "w_local_model": 0.25,
+                "w_groq": 0.45,
             }
             self.thresholds = {
                 "critical": 75.0,
-                "high": 55.0,
-                "medium": 35.0,
-                "low": 0.0,
+                "warn": 35.0,
+                "info": 0.0,
             }
             self.severity_numeric_anchors = {
                 "info": 20.0,
                 "warn": 55.0,
                 "critical": 90.0,
+            }
+            self.confidence_fusion_cfg = {
+                "enabled": True,
+                "default_regex_confidence_match": 0.95,
+                "default_regex_confidence_nomatch": 0.70,
+                "min_source_confidence": 0.10,
+            }
+            self.disagreement_cfg = {
+                "score_delta_threshold": 30.0,
+                "safe_side_bias_enabled": True,
+                "critical_elevation_anchor": 78.0,
+                "flag_degraded_local": True,
+            }
+            self.abstention_cfg = {
+                "human_review_confidence_threshold": 0.65,
+                "flag_on_severe_disagreement": True,
             }
             self.modifiers = {
                 "corroboration": {"bonus_per_report": 4.0, "max_corroboration_bonus": 15.0},
@@ -102,10 +122,6 @@ class PriorityEngine:
                 "spatial_location": {"weight": 1.0, "max_location_bonus": 10.0},
                 "escalation_trend": {"weight": 1.0, "max_trend_bonus": 10.0},
             }
-            self.disagreement = {
-                "score_delta_threshold": 30.0,
-                "flag_degraded_local": True,
-            }
             self.groq_cfg = {
                 "groq_enabled": True,
                 "groq_timeout_ms": 2000,
@@ -113,14 +129,44 @@ class PriorityEngine:
         else:
             with open(self.config_path, encoding="utf-8") as f:
                 self.config = yaml.safe_load(f) or {}
-                self.weights = self.config.get("weights", {})
-                self.thresholds = self.config.get("thresholds", {})
+                self.weights = self.config.get(
+                    "weights",
+                    {"w_severity": 0.20, "w_regex": 0.30, "w_local_model": 0.25, "w_groq": 0.45},
+                )
+                self.thresholds = self.config.get(
+                    "thresholds",
+                    {"critical": 75.0, "warn": 35.0, "info": 0.0},
+                )
                 self.severity_numeric_anchors = self.config.get(
                     "severity_numeric_anchors",
                     {"info": 20.0, "warn": 55.0, "critical": 90.0},
                 )
+                self.confidence_fusion_cfg = self.config.get(
+                    "confidence_fusion",
+                    {
+                        "enabled": True,
+                        "default_regex_confidence_match": 0.95,
+                        "default_regex_confidence_nomatch": 0.70,
+                        "min_source_confidence": 0.10,
+                    },
+                )
+                self.disagreement_cfg = self.config.get(
+                    "disagreement",
+                    {
+                        "score_delta_threshold": 30.0,
+                        "safe_side_bias_enabled": True,
+                        "critical_elevation_anchor": 78.0,
+                        "flag_degraded_local": True,
+                    },
+                )
+                self.abstention_cfg = self.config.get(
+                    "abstention",
+                    {
+                        "human_review_confidence_threshold": 0.65,
+                        "flag_on_severe_disagreement": True,
+                    },
+                )
                 self.modifiers = self.config.get("modifiers", {})
-                self.disagreement = self.config.get("disagreement", {})
                 self.groq_cfg = self.config.get(
                     "groq",
                     {
@@ -147,37 +193,19 @@ class PriorityEngine:
         **kwargs: Any,
     ) -> dict[str, Any]:
         """
-        Calculates normalized operational priority (0-100) and full transparency breakdown.
-
-        Args:
-            header: Verified origin packet header (contains origin severity, scores, and category).
-            payload: Decrypted distress payload (contains text, casualty flags, victim count).
-            regex_eval: Deterministic server-recomputed regex evaluation.
-            groq_eval: Optional Groq semantic triage output (or fallback indicator).
-            corroborating_reports_count: Count of verified nearby reports in the spatial cluster (Harshit).
-            hours_elapsed: Elapsed duration since origin generation (Harshit).
-            location_risk_modifier: Spatial risk index from flood/geospatial layers (-10 to +10, Harshit).
-            escalation_trend: Cluster report velocity / acceleration trend rate (-10 to +10, Harshit).
-
-        Returns:
-            Dictionary containing resolved severity, priority_score (0-100), category, confidence,
-            and an auditable AIReasoningBreakdown model.
+        Calculates normalized operational priority (0-100) using confidence-aware fusion,
+        resolves signal disagreements via life-safety escalation policy, and sets
+        `needs_human_review` when aggregate confidence is low.
         """
         groq_dict = groq_eval or {}
 
-        # 1. Base Multi-Modal Input Signals
+        # 1. Base Signal Scores
         raw_severity_num = self._severity_to_numeric(header.severity)
         server_regex_score = float(regex_eval.get("score", header.regex_score))
         local_model_score = float(header.local_model_score)
         groq_score = float(groq_dict.get("urgency_score", 50.0))
 
-        # Weights from configuration
-        w_sev = float(self.weights.get("w_severity", 0.25))
-        w_reg = float(self.weights.get("w_regex", 0.20))
-        w_loc = float(self.weights.get("w_local_model", 0.20))
-        w_grq = float(self.weights.get("w_groq", 0.35))
-
-        # Determine Groq active vs rules-only fallback
+        # Check Groq availability
         groq_status = groq_dict.get("groq", groq_dict.get("groq_status"))
         is_groq_active = (
             bool(groq_dict)
@@ -187,62 +215,144 @@ class PriorityEngine:
             and "Groq API unavailable" not in groq_dict.get("rationale", "")
             and "Groq invocation failed" not in groq_dict.get("rationale", "")
         )
-
-        # 2. Normalized Weighted Base Fusion
         if not is_groq_active:
             groq_status = "unavailable — rules-only"
-            # Renormalize active weights to sum strictly to 1.0
-            total_active_w = w_sev + w_reg + w_loc
-            if total_active_w > 0:
-                eff_w_sev = w_sev / total_active_w
-                eff_w_reg = w_reg / total_active_w
-                eff_w_loc = w_loc / total_active_w
-            else:
-                eff_w_sev, eff_w_reg, eff_w_loc = 0.35, 0.35, 0.30
 
-            contrib_sev = raw_severity_num * eff_w_sev
-            contrib_reg = server_regex_score * eff_w_reg
-            contrib_loc = local_model_score * eff_w_loc
-            contrib_grq = 0.0
+        # 2. Extract Per-Source Confidences
+        min_conf = float(self.confidence_fusion_cfg.get("min_source_confidence", 0.10))
+        conf_local = max(min_conf, min(1.0, float(header.confidence)))
+
+        matched_rules = regex_eval.get("matched_rules", [])
+        if matched_rules:
+            conf_regex = float(self.confidence_fusion_cfg.get("default_regex_confidence_match", 0.95))
         else:
-            groq_status = groq_status or "active"
-            total_w = w_sev + w_reg + w_loc + w_grq
-            if total_w > 0 and not math.isclose(total_w, 1.0, rel_tol=1e-3):
-                # Dynamically normalize weights if user edited priority.yaml
-                norm_w_sev = w_sev / total_w
-                norm_w_reg = w_reg / total_w
-                norm_w_loc = w_loc / total_w
-                norm_w_grq = w_grq / total_w
-            else:
-                norm_w_sev, norm_w_reg, norm_w_loc, norm_w_grq = w_sev, w_reg, w_loc, w_grq
+            conf_regex = float(self.confidence_fusion_cfg.get("default_regex_confidence_nomatch", 0.70))
 
-            contrib_sev = raw_severity_num * norm_w_sev
-            contrib_reg = server_regex_score * norm_w_reg
-            contrib_loc = local_model_score * norm_w_loc
-            contrib_grq = groq_score * norm_w_grq
+        if is_groq_active:
+            conf_groq = max(min_conf, min(1.0, float(groq_dict.get("confidence", 0.85))))
+        else:
+            conf_groq = 0.0
+
+        conf_sev = max(min_conf, min(1.0, float(header.confidence)))
+
+        # 3. Dynamic Confidence-Modulated Weights
+        w_sev_base = float(self.weights.get("w_severity", 0.20))
+        w_reg_base = float(self.weights.get("w_regex", 0.30))
+        w_loc_base = float(self.weights.get("w_local_model", 0.25))
+        w_grq_base = float(self.weights.get("w_groq", 0.45)) if is_groq_active else 0.0
+
+        is_conf_fusion = bool(self.confidence_fusion_cfg.get("enabled", True))
+        if is_conf_fusion:
+            raw_w_sev = w_sev_base * conf_sev
+            raw_w_reg = w_reg_base * conf_regex
+            raw_w_loc = w_loc_base * conf_local
+            raw_w_grq = w_grq_base * conf_groq
+        else:
+            raw_w_sev, raw_w_reg, raw_w_loc, raw_w_grq = w_sev_base, w_reg_base, w_loc_base, w_grq_base
+
+        total_w = raw_w_sev + raw_w_reg + raw_w_loc + raw_w_grq
+        if total_w > 0:
+            norm_w_sev = raw_w_sev / total_w
+            norm_w_reg = raw_w_reg / total_w
+            norm_w_loc = raw_w_loc / total_w
+            norm_w_grq = raw_w_grq / total_w
+        else:
+            norm_w_sev, norm_w_reg, norm_w_loc, norm_w_grq = 0.25, 0.25, 0.25, 0.25
+
+        contrib_sev = raw_severity_num * norm_w_sev
+        contrib_reg = server_regex_score * norm_w_reg
+        contrib_loc = local_model_score * norm_w_loc
+        contrib_grq = groq_score * norm_w_grq
 
         base_priority = contrib_sev + contrib_reg + contrib_loc + contrib_grq
 
-        # 3. Disagreement Detection (Local model vs Server regex)
-        disagreement_cfg = getattr(self, "disagreement", {}) or self.config.get("disagreement", {})
-        score_delta_thresh = float(disagreement_cfg.get("score_delta_threshold", 30.0))
-        delta = abs(local_model_score - server_regex_score)
-        disagreement_detected = delta >= score_delta_thresh
-        disagreement_reason = None
+        # Compute Aggregate Fused Confidence
+        if is_groq_active:
+            aggregate_confidence = (
+                norm_w_sev * conf_sev + norm_w_reg * conf_regex + norm_w_loc * conf_local + norm_w_grq * conf_groq
+            )
+        else:
+            active_sub_w = norm_w_sev + norm_w_reg + norm_w_loc
+            if active_sub_w > 0:
+                aggregate_confidence = (
+                    (norm_w_sev * conf_sev + norm_w_reg * conf_regex + norm_w_loc * conf_local) / active_sub_w
+                )
+            else:
+                aggregate_confidence = 0.50
+
+        aggregate_confidence = round(min(1.0, max(0.0, aggregate_confidence)), 4)
+
+        # 4. Multi-Source Disagreement Detection & Safer-Side Life-Safety Policy
+        active_scores = [server_regex_score, local_model_score]
+        if is_groq_active:
+            active_scores.append(groq_score)
+
+        score_spread = max(active_scores) - min(active_scores)
+        score_delta_thresh = float(self.disagreement_cfg.get("score_delta_threshold", 30.0))
+        disagreement_detected = score_spread >= score_delta_thresh
+
+        disagreement_reason: str | None = None
+        disagreement_policy_applied: str | None = None
+
         if disagreement_detected:
+            sources_summary = f"local_model={int(local_model_score)}, server_regex={int(server_regex_score)}"
+            if is_groq_active:
+                sources_summary += f", groq={int(groq_score)}"
             disagreement_reason = (
-                f"Score divergence: origin local_model_score ({int(local_model_score)}) diverges from "
-                f"server regex_score ({int(server_regex_score)}) by {int(delta)} points (threshold={int(score_delta_thresh)}). "
-                f"Possible degraded on-device execution."
+                f"Score divergence: active sources differ by {int(score_spread)} points (threshold={int(score_delta_thresh)}). "
+                f"({sources_summary})."
+            )
+            flag_degraded = bool(self.disagreement_cfg.get("flag_degraded_local", True))
+            if flag_degraded and (local_model_score < server_regex_score - score_delta_thresh or (is_groq_active and local_model_score < groq_score - score_delta_thresh)):
+                disagreement_reason += " (Possible degraded on-device evaluation)."
+
+            # Apply Life-Safety Safer-Side Escalation Policy
+            safe_side_enabled = bool(self.disagreement_cfg.get("safe_side_bias_enabled", True))
+            crit_anchor = float(self.disagreement_cfg.get("critical_elevation_anchor", 78.0))
+            crit_thresh = float(self.thresholds.get("critical", 75.0))
+
+            if safe_side_enabled:
+                # If any high-confidence source assessed critical distress, elevate priority
+                highest_signal = max(active_scores)
+                has_high_distress_source = (
+                    server_regex_score >= crit_thresh
+                    or local_model_score >= 70
+                    or (is_groq_active and groq_score >= 80)
+                    or header.severity == SeverityLevel.CRITICAL
+                )
+                if has_high_distress_source and base_priority < crit_anchor:
+                    base_priority = max(base_priority, crit_anchor)
+                    disagreement_policy_applied = "SAFER_SIDE_ESCALATION (Elevated to critical tier based on life-safety policy)"
+                elif highest_signal >= 35.0 and base_priority < 45.0:
+                    base_priority = max(base_priority, 45.0)
+                    disagreement_policy_applied = "SAFER_SIDE_ESCALATION (Elevated to warn tier based on life-safety policy)"
+
+        # 5. Abstention & Human Review Trigger
+        human_review_threshold = float(self.abstention_cfg.get("human_review_confidence_threshold", 0.65))
+        flag_on_severe = bool(self.abstention_cfg.get("flag_on_severe_disagreement", True))
+
+        needs_human_review = False
+        abstention_reason: str | None = None
+
+        if aggregate_confidence < human_review_threshold:
+            needs_human_review = True
+            abstention_reason = (
+                f"Aggregate confidence ({aggregate_confidence:.2f}) is below safety review threshold "
+                f"({human_review_threshold:.2f}). Flagged for commander verification."
+            )
+        elif flag_on_severe and disagreement_detected and aggregate_confidence < 0.78:
+            needs_human_review = True
+            abstention_reason = (
+                f"Severe signal divergence ({int(score_spread)} pts) with aggregate confidence ({aggregate_confidence:.2f}). "
+                "Flagged for human commander review."
             )
 
-        # 4. Corroboration Saturation Guard (Anti-linear inflation)
+        # 6. Environmental Modifiers (Corroboration, Vulnerability, GIS, Trend, Decay)
         corr_config = self.modifiers.get("corroboration", {})
         bonus_per_report = float(corr_config.get("bonus_per_report", 4.0))
         max_corr_bonus = float(corr_config.get("max_corroboration_bonus", 15.0))
         corroboration_bonus = min(max_corr_bonus, max(0, corroborating_reports_count) * bonus_per_report)
 
-        # 5. Vulnerability & High-Risk Flags Bonus
         vuln_config = self.modifiers.get("vulnerability_bonus", {})
         vulnerability_bonus = 0.0
         victim_threshold = int(vuln_config.get("victim_count_threshold", 3))
@@ -254,29 +364,25 @@ class PriorityEngine:
         if payload.has_medical_need or groq_dict.get("has_medical_need", False):
             vulnerability_bonus += float(vuln_config.get("medical_need_bonus", 5.0))
 
-        # 6. Spatial Location Hazard Modifier (Harshit's GIS layer)
         spatial_cfg = self.modifiers.get("spatial_location", {})
         loc_weight = float(spatial_cfg.get("weight", 1.0))
         max_loc_bonus = float(spatial_cfg.get("max_location_bonus", 10.0))
         location_bonus = max(-max_loc_bonus, min(max_loc_bonus, location_risk_modifier * loc_weight))
 
-        # 7. Escalation Surge Trend Modifier (Harshit's Temporal Rate layer)
         trend_cfg = self.modifiers.get("escalation_trend", {})
         trend_weight = float(trend_cfg.get("weight", 1.0))
         max_trend_bonus = float(trend_cfg.get("max_trend_bonus", 10.0))
         trend_bonus = max(-max_trend_bonus, min(max_trend_bonus, escalation_trend * trend_weight))
 
-        # 8. Temporal Decay Factor
         decay_config = self.modifiers.get("temporal_decay", {})
         half_life = float(decay_config.get("half_life_hours", 6.0))
         min_factor = float(decay_config.get("min_decay_factor", 0.5))
-
         if hours_elapsed > 0:
             decay_factor = max(min_factor, math.pow(0.5, hours_elapsed / half_life))
         else:
             decay_factor = 1.0
 
-        # 9. Compute Final Fused Operational Priority (Clamped strictly to 0.0 - 100.0)
+        # 7. Compute Final Calibrated Operational Priority (0 to 100)
         unclamped_fused = (
             base_priority
             + corroboration_bonus
@@ -287,7 +393,7 @@ class PriorityEngine:
         final_priority = max(0.0, min(100.0, round(unclamped_fused, 2)))
         int_priority = max(0, min(100, int(round(final_priority))))
 
-        # 10. Resolve Final Severity Tier from Dynamic Thresholds
+        # 8. Resolve Final Severity Tier
         crit_thresh = float(self.thresholds.get("critical", 75.0))
         warn_thresh = float(self.thresholds.get("medium", self.thresholds.get("warn", 35.0)))
 
@@ -298,7 +404,7 @@ class PriorityEngine:
         else:
             resolved_severity = SeverityLevel.INFO
 
-        # 11. Resolve Final Category
+        # 9. Resolve Final Category
         if groq_dict.get("category") and groq_dict.get("category") != EmergencyCategory.OTHER:
             resolved_category = groq_dict["category"]
         elif regex_eval.get("category") and regex_eval.get("category") != EmergencyCategory.OTHER:
@@ -306,11 +412,10 @@ class PriorityEngine:
         else:
             resolved_category = header.category
 
-        # Standalone Per-Report Severity (Kept strictly distinct from incident priority)
         origin_sev_val = header.severity.value if hasattr(header.severity, "value") else str(header.severity)
         origin_cat_val = header.category.value if hasattr(header.category, "value") else str(header.category)
 
-        # 12. Human-Readable "Why is this critical?" Bullet List for Incident Screen
+        # 10. Human-Readable "Why is this critical?" Bullet List for Incident Screen
         bullets: list[str] = []
         if resolved_severity == SeverityLevel.CRITICAL:
             if regex_eval.get("matched_rules"):
@@ -340,8 +445,18 @@ class PriorityEngine:
             bullets.append(f"Spatial hazard risk modifier ({location_bonus:+.1f})")
         if abs(trend_bonus) > 0.01:
             bullets.append(f"Incident report acceleration trend ({trend_bonus:+.1f})")
+
         if disagreement_detected:
-            bullets.append(f"⚠️ Disagreement: On-device local model ({int(local_model_score)}) diverged from server regex ({int(server_regex_score)})")
+            bullets.append(
+                f"⚠️ Signal disagreement: sources diverged by {int(score_spread)} pts. "
+                f"{disagreement_policy_applied or 'Evaluated under life-safety policy.'}"
+            )
+
+        if needs_human_review:
+            bullets.append(f"🚨 Flagged for human review: {abstention_reason}")
+
+        if groq_dict.get("injection_suspected"):
+            bullets.append("⚠️ Prompt injection / override pattern detected and neutralized")
 
         factors_summary = {
             "severity": round(contrib_sev, 2),
@@ -355,7 +470,14 @@ class PriorityEngine:
             "decay": round(decay_factor, 3),
         }
 
-        # 13. Complete Auditable Reasoning Breakdown
+        source_confidences = {
+            "severity_header": round(conf_sev, 3),
+            "server_regex": round(conf_regex, 3),
+            "local_model": round(conf_local, 3),
+            "groq_cloud": round(conf_groq, 3),
+        }
+
+        # 11. Complete Auditable Reasoning Breakdown
         reasoning = AIReasoningBreakdown(
             regex_contribution=round(contrib_reg, 2),
             local_model_contribution=round(contrib_loc, 2),
@@ -376,9 +498,15 @@ class PriorityEngine:
             server_regex_score=int(server_regex_score),
             disagreement_detected=disagreement_detected,
             disagreement_reason=disagreement_reason,
+            disagreement_policy_applied=disagreement_policy_applied,
+            needs_human_review=needs_human_review,
+            abstention_reason=abstention_reason,
+            source_confidences=source_confidences,
             groq=groq_status,
             per_report_severity=origin_sev_val,
             incident_priority=int_priority,
+            injection_suspected=bool(groq_dict.get("injection_suspected", False)),
+            injection_reasons=list(groq_dict.get("injection_reasons", [])),
             explanation_bullets=bullets,
             factors=factors_summary,
         )
@@ -387,7 +515,7 @@ class PriorityEngine:
             "severity": resolved_severity,
             "priority_score": final_priority,
             "category": resolved_category,
-            "confidence": round((header.confidence + groq_dict.get("confidence", 0.7)) / 2.0, 3),
+            "confidence": aggregate_confidence,
+            "needs_human_review": needs_human_review,
             "reasoning": reasoning,
         }
-

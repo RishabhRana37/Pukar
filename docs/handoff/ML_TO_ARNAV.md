@@ -271,3 +271,71 @@ Run these test suites inside your Android instrumented / JUnit tests to ensure 1
 - [ ] **Latency Benchmark Gate:**
   - Execute 1,000 runs using `PukarBenchmarkRunner.kt`.
   - Confirm p50 latency is $< 10.0\text{ ms}$ on target test devices (e.g. Redmi 9A / Galaxy M12).
+
+---
+
+## 6. Incident Screen Dispatcher UI Payload (Rendered by Arnav)
+
+When the incident detail screen renders on the Android Dispatcher console, the backend ML pipeline delivers structured intelligence, one-line commander briefing, and recommended resources via the versioned `ScoreResult` (version `2.0.0`):
+
+```json
+{
+  "schema_version": "2.0.0",
+  "severity": "critical",
+  "priority": 88,
+  "category": "rescue",
+  "confidence": 0.89,
+  "needs_human_review": false,
+  "injection_suspected": false,
+  "injection_reasons": [],
+  "false_alarm_likelihood": 0.0,
+  "false_alarm_reasons": [],
+  "escalation_signal": 0.88,
+  "correlation_id": "trace-8f92-a1b4",
+  "briefing": {
+    "headline": "Structural collapse, 3 trapped incl. child — rescue + ambulance, critical priority",
+    "recommended_resources": [
+      "ambulance",
+      "rescue_team",
+      "medical_supplies"
+    ],
+    "confidence": 0.92
+  },
+  "recommended_resources": [
+    "ambulance",
+    "rescue_team",
+    "medical_supplies"
+  ],
+  "entities": {
+    "people_count": 3,
+    "injuries": ["general_trauma", "head_injury"],
+    "hazards": ["structural_collapse"],
+    "needs": ["rescue", "medical"],
+    "landmarks": ["near city hospital"],
+    "mobility": "trapped",
+    "vulnerable": ["child"]
+  },
+  "correlation": {
+    "match_id": "inc-001",
+    "similarity": 0.89,
+    "is_duplicate": true,
+    "cluster_hint": "North Delhi Flood Collapse"
+  }
+}
+```
+
+### UI Integration Fields for Incident Screen:
+* **`schema_version`** $\to$ `"2.0.0"` indicates rich tactical briefing, extraction, and correlation support.
+* **`needs_human_review`** $\to$ **Commander Review Badge**: Render an amber/yellow warning badge `"⚠️ Needs Human Review"` / `"Manual Verification Advised"` if `true`. Triggered when model signals diverge or aggregate confidence $< 0.65$.
+* **`briefing.headline`** $\to$ **Top Banner**: Crisp, $\le 18$ word imperative dispatcher summary (e.g. *"Structural collapse, 3 trapped — deploy rescue team"*).
+* **`recommended_resources` / `briefing.recommended_resources`** $\to$ **Quick-Action Dispatch Buttons**: 1-tap resource allocation chips (`ambulance`, `rescue_team`, `fire_truck`, `evacuation`, `medical_supplies`).
+* **`entities`**:
+  - **`entities.people_count`** $\to$ Victim headcount chip (e.g. `👥 3 victims`).
+  - **`entities.vulnerable`** $\to$ Red highlight badge (e.g. `⚠️ Child`, `⚠️ Elderly`).
+  - **`entities.hazards`** $\to$ Warning hazard tags (e.g. `🔥 Fire`, `🌊 Flood`, `🏚️ Structural Collapse`).
+  - **`entities.mobility`** $\to$ Entrapment indicator (`trapped` vs `mobile`).
+  - **`entities.landmarks`** $\to$ Tactical reference location pin.
+  - **`entities.injuries`** $\to$ Medical triage priority list.
+* **`correlation.is_duplicate`** $\to$ Link incident to existing cluster `correlation.match_id` without creating duplicate pins on the map.
+
+

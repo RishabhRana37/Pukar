@@ -81,6 +81,7 @@ def test_priority_calculation_auditable_breakdown(
     assert result["severity"] == SeverityLevel.CRITICAL
     assert 0 <= result["priority_score"] <= 100
     assert result["priority_score"] >= 80.0
+    assert result["needs_human_review"] is False
 
     reasoning = result["reasoning"]
     assert isinstance(reasoning, AIReasoningBreakdown)
@@ -98,6 +99,140 @@ def test_priority_calculation_auditable_breakdown(
     assert reasoning.groq == "active"
     assert reasoning.per_report_severity == "critical"
     assert isinstance(reasoning.incident_priority, int)
+    assert reasoning.needs_human_review is False
+    assert "server_regex" in reasoning.source_confidences
+
+
+def test_confidence_aware_dynamic_weighting(priority_engine):
+    """
+    Verifies that a high-confidence source dynamically overrides a low-confidence source
+    instead of using static constants.
+    """
+    # Header has very low confidence (e.g. 0.15) and says low score 20
+    low_conf_header = SignedSOSHeader(
+        severity=SeverityLevel.INFO,
+        regex_score=20,
+        local_model_score=20,
+        confidence=0.15,
+        category=EmergencyCategory.OTHER,
+    )
+    payload = DecryptedSOSPayload(text="Building collapsed, multiple casualties")
+    # Server regex matches critical rules with high confidence 0.95 and score 95
+    high_conf_regex = {
+        "score": 95,
+        "category": EmergencyCategory.RESCUE,
+        "matched_rules": ["crit_structural_collapse"],
+    }
+    # Groq active with high urgency 90 and high confidence 0.95
+    high_conf_groq = {
+        "urgency_score": 90,
+        "confidence": 0.95,
+        "category": EmergencyCategory.RESCUE,
+        "groq_status": "active",
+    }
+
+    result = priority_engine.calculate_priority(
+        header=low_conf_header,
+        payload=payload,
+        regex_eval=high_conf_regex,
+        groq_eval=high_conf_groq,
+    )
+
+    reasoning = result["reasoning"]
+    # High-confidence regex and groq should dominate the local low-confidence source
+    assert reasoning.regex_contribution > reasoning.local_model_contribution * 3
+    assert result["priority_score"] >= 75.0
+    assert result["severity"] == SeverityLevel.CRITICAL
+
+
+def test_disagreement_resolution_safer_side_life_safety_policy(priority_engine):
+    """
+    When sources conflict beyond the disagreement threshold (e.g. edge model degraded
+    reporting 15, but regex detects critical collapse 90):
+    - Disagreement must be detected and logged in reasoning.
+    - Life-safety policy must bias toward SAFER (higher) severity.
+    """
+    conflicted_header = SignedSOSHeader(
+        severity=SeverityLevel.INFO,
+        regex_score=15,
+        local_model_score=15,  # Edge model degraded
+        confidence=0.75,
+        category=EmergencyCategory.OTHER,
+    )
+    payload = DecryptedSOSPayload(text="Building collapsed, 4 trapped inside")
+    critical_regex = {
+        "score": 90,
+        "category": EmergencyCategory.RESCUE,
+        "matched_rules": ["crit_collapse"],
+    }
+    groq_eval = {
+        "urgency_score": 85,
+        "confidence": 0.85,
+        "category": EmergencyCategory.RESCUE,
+        "groq_status": "active",
+    }
+
+    result = priority_engine.calculate_priority(
+        header=conflicted_header,
+        payload=payload,
+        regex_eval=critical_regex,
+        groq_eval=groq_eval,
+    )
+
+    reasoning = result["reasoning"]
+    assert reasoning.disagreement_detected is True
+    assert reasoning.disagreement_reason is not None
+    assert "SAFER_SIDE_ESCALATION" in str(reasoning.disagreement_policy_applied)
+    # Life-safety policy guarantees priority is elevated to at least the critical anchor
+    assert result["priority_score"] >= 75.0
+    assert result["severity"] == SeverityLevel.CRITICAL
+
+
+def test_abstention_low_aggregate_confidence_flags_human_review(priority_engine):
+    """
+    When aggregate confidence drops below the configured safety threshold (0.65),
+    needs_human_review must be set to True so command centers surface it immediately.
+    """
+    low_conf_header = SignedSOSHeader(
+        severity=SeverityLevel.WARN,
+        regex_score=40,
+        local_model_score=40,
+        confidence=0.30,  # Very low edge confidence
+        category=EmergencyCategory.OTHER,
+    )
+    payload = DecryptedSOSPayload(text="Vague noise heard outside")
+    no_match_regex = {"score": 30, "category": EmergencyCategory.OTHER, "matched_rules": []}
+    # Groq unavailable / low confidence
+    groq_eval = {"available": False, "groq": "unavailable — rules-only"}
+
+    result = priority_engine.calculate_priority(
+        header=low_conf_header,
+        payload=payload,
+        regex_eval=no_match_regex,
+        groq_eval=groq_eval,
+    )
+
+    assert result["needs_human_review"] is True
+    reasoning = result["reasoning"]
+    assert reasoning.needs_human_review is True
+    assert reasoning.abstention_reason is not None
+    assert any("human review" in b.lower() for b in reasoning.explanation_bullets)
+
+
+def test_agreeing_sources_confident_priority_no_human_review(priority_engine, sample_header, sample_payload, sample_regex_eval, sample_groq_eval):
+    """
+    Agreeing high-confidence sources result in confident priority and needs_human_review=False.
+    """
+    result = priority_engine.calculate_priority(
+        header=sample_header,
+        payload=sample_payload,
+        regex_eval=sample_regex_eval,
+        groq_eval=sample_groq_eval,
+    )
+
+    assert result["needs_human_review"] is False
+    assert result["confidence"] >= 0.85
+    assert result["severity"] == SeverityLevel.CRITICAL
 
 
 def test_anti_inflation_corroboration_saturation(
@@ -171,11 +306,15 @@ def test_priority_yaml_config_change_visibly_modifies_output(tmp_path):
     config_1 = {
         "weights": {"w_severity": 0.10, "w_regex": 0.80, "w_local_model": 0.05, "w_groq": 0.05},
         "thresholds": {"critical": 75.0, "medium": 35.0, "low": 0.0},
+        "confidence_fusion": {"enabled": False},
+        "disagreement": {"safe_side_bias_enabled": False},
         "modifiers": {"corroboration": {"bonus_per_report": 0.0, "max_corroboration_bonus": 0.0}},
     }
     config_2 = {
         "weights": {"w_severity": 0.80, "w_regex": 0.10, "w_local_model": 0.05, "w_groq": 0.05},
         "thresholds": {"critical": 75.0, "medium": 35.0, "low": 0.0},
+        "confidence_fusion": {"enabled": False},
+        "disagreement": {"safe_side_bias_enabled": False},
         "modifiers": {"corroboration": {"bonus_per_report": 0.0, "max_corroboration_bonus": 0.0}},
     }
 
